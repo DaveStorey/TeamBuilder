@@ -74,13 +74,6 @@ struct ContentView: View {
                         }
                     }
                 }
-                if !viewModel.teams.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: { viewModel.saveCurrentTeams() }) {
-                            Label("Save Teams", systemImage: "square.and.arrow.down")
-                        }
-                    }
-                }
             }
         }
         .alert(isPresented: $viewModel.teamDiffError) {

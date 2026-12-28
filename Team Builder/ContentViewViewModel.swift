@@ -12,7 +12,15 @@ import SwiftUI
 class ContentViewViewModel: ObservableObject {
     @Published var playerList: [Player] = []
     @Published var selectedPlayers: Set<Player> = []
-    @Published var teams: [Roster] = []
+    @Published var teams: [Roster] = [] {
+        didSet {
+            // Auto-save so the displayed teams are always the single saved set.
+            // Skipped while restoring from storage to avoid writing back what was just read.
+            guard !isLoadingSavedTeams else { return }
+            saveCurrentTeams()
+        }
+    }
+    private var isLoadingSavedTeams = false
     public private(set) var bestOptionTeams: (Double, [Roster]) = (10.0, [])
     private var preliminaryTeams: [Roster] = []
     private var maxRating = 0.0
@@ -272,15 +280,18 @@ class ContentViewViewModel: ObservableObject {
     }
     
     // MARK: - Persistence for Teams
-    func saveCurrentTeams() {
+    private func saveCurrentTeams() {
         CoreDataStack.shared.replaceSavedTeams(with: teams)
     }
 
     func loadSavedTeams() {
+        // Only restore on first load; otherwise returning to this view would discard in-memory teams.
+        guard teams.isEmpty else { return }
         let saved = CoreDataStack.shared.fetchRosters()
-        if !saved.isEmpty {
-            self.teams = saved
-        }
+        guard !saved.isEmpty else { return }
+        isLoadingSavedTeams = true
+        teams = saved
+        isLoadingSavedTeams = false
     }
 
     // MARK: - Manual Team Editing
@@ -290,6 +301,8 @@ class ContentViewViewModel: ObservableObject {
               let index = source.players.firstIndex(where: { $0.idString == idString }) else { return }
         let player = source.players.remove(at: index)
         destination.players.append(player)
+        // Moving a player mutates rosters in place (not the `teams` array), so save explicitly.
+        saveCurrentTeams()
     }
 
 }

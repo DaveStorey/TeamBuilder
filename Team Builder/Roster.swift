@@ -99,9 +99,11 @@ extension Roster {
     func upsert(in context: NSManagedObjectContext) throws -> PersistedRoster {
         let request: NSFetchRequest<PersistedRoster> = PersistedRoster.fetchRequest()
         request.fetchLimit = 1
-        request.predicate = NSPredicate(format: "id == %@", self.id as CVarArg)
+        // `id` is stored as a String in the model, so compare against the UUID string.
+        request.predicate = NSPredicate(format: "id == %@", self.id.uuidString)
 
         let persisted = try context.fetch(request).first ?? PersistedRoster(context: context)
+        persisted.id = self.id.uuidString
         persisted.name = self.name
         persisted.createDate = self.createDate
 
@@ -120,7 +122,10 @@ extension PersistedRoster {
         let roster: Roster = Roster(name: name ?? "Untitled \(Date().ISO8601Format())", players: [], uuid: id)
         roster.createDate = createDate ?? Date()
         if let playerSet = players as? Set<PersistedPlayer> {
-            roster.players = playerSet.map { $0.toModelPlayer() }
+            // Players are stored in an unordered set, so sort by name for a stable display order.
+            roster.players = playerSet
+                .map { $0.toModelPlayer() }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         return roster
     }

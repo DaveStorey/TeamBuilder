@@ -65,10 +65,13 @@ extension CoreDataStack {
     func fetchRosters() -> [Roster] {
         let context = persistentContainer.viewContext
         let request: NSFetchRequest<PersistedRoster> = PersistedRoster.fetchRequest()
-        request.sortDescriptors = [NSSortDescriptor(key: "createDate", ascending: false)]
 
         do {
-            return try context.fetch(request).map { $0.toModelRoster() }
+            // Sort numerically by name ("Team 2" before "Team 10") so teams always load in the same order.
+            // Done in memory because Core Data sort descriptors on SQLite stores don't support localizedStandardCompare.
+            return try context.fetch(request)
+                .map { $0.toModelRoster() }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         } catch {
             print("Failed to fetch rosters:", error.localizedDescription)
             return []
@@ -81,7 +84,7 @@ extension CoreDataStack {
             do {
                 let request: NSFetchRequest<PersistedRoster> = PersistedRoster.fetchRequest()
                 request.fetchLimit = 1
-                request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+                request.predicate = NSPredicate(format: "id == %@", id.uuidString)
 
                 if let roster = try context.fetch(request).first {
                     context.delete(roster)
@@ -97,17 +100,22 @@ extension CoreDataStack {
         let context = persistentContainer.viewContext
         context.perform {
             do {
-                // Delete all existing persisted rosters
+                // Only one set of teams is kept: delete any persisted roster not in the current set.
+                let currentIDs = Set(rosters.map { $0.id.uuidString })
                 let fetch: NSFetchRequest<PersistedRoster> = PersistedRoster.fetchRequest()
                 let existing = try context.fetch(fetch)
-                existing.forEach { context.delete($0) }
+                existing
+                    .filter { !currentIDs.contains($0.id ?? "") }
+                    .forEach { context.delete($0) }
 
-                // Upsert the new rosters
+                // Upsert the current rosters (updates player membership for rosters that already exist).
                 for roster in rosters {
                     _ = try roster.upsert(in: context)
                 }
 
-                try context.save()
+                if context.hasChanges {
+                    try context.save()
+                }
             } catch {
                 print("Failed to replace saved teams:", error.localizedDescription)
             }
